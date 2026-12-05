@@ -32,7 +32,9 @@ pub const KNOWN: &[Known] = &[
     Known { tag: "granite3.3:8b", family: "Granite 3.3", license: "Apache-2.0", params_b: 8.2, tools: true, quality: 76, kv: kv(40, 8, 128), download: 49 * GB / 10 },
     Known { tag: "mistral:7b", family: "Mistral", license: "Apache-2.0", params_b: 7.2, tools: true, quality: 70, kv: kv(32, 8, 128), download: 41 * GB / 10 },
     Known { tag: "qwen3:4b", family: "Qwen3", license: "Apache-2.0", params_b: 4.0, tools: true, quality: 70, kv: kv(36, 8, 128), download: 25 * GB / 10 },
-    Known { tag: "phi4-mini:3.8b", family: "Phi-4 mini", license: "MIT", params_b: 3.8, tools: true, quality: 68, kv: kv(32, 8, 128), download: 25 * GB / 10 },
+    // Ranked below Llama 3.2: under opencode's ~11k-token prompt it wrote its
+    // tool call as JSON text instead of a structured call (2026-12-05).
+    Known { tag: "phi4-mini:3.8b", family: "Phi-4 mini", license: "MIT", params_b: 3.8, tools: true, quality: 55, kv: kv(32, 8, 128), download: 25 * GB / 10 },
     Known { tag: "gemma3:4b", family: "Gemma 3", license: "Gemma", params_b: 4.3, tools: false, quality: 62, kv: kv(34, 4, 256), download: 33 * GB / 10 },
     Known { tag: "llama3.2:3b", family: "Llama 3.2", license: "Llama 3.2 Community", params_b: 3.2, tools: true, quality: 60, kv: kv(28, 8, 128), download: 20 * GB / 10 },
     Known { tag: "granite3.3:2b", family: "Granite 3.3", license: "Apache-2.0", params_b: 2.5, tools: true, quality: 52, kv: kv(40, 8, 64), download: 15 * GB / 10 },
