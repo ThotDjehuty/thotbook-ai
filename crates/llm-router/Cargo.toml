@@ -1,0 +1,22 @@
+[package]
+name = "llm-router"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "ThotBook-AI model router: picks the free local models that fit in host memory, runs several at once, one OpenAI-compatible endpoint for agents (opencode, Claude Code, scripts)"
+
+[dependencies]
+tokio.workspace = true
+axum = "0.7"
+reqwest = { workspace = true, features = ["stream"] }
+futures-util = "0.3"
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap.workspace = true
+thiserror.workspace = true
+
+[[bin]]
+name = "thotbook-router"
+path = "src/bin/thotbook-router.rs"

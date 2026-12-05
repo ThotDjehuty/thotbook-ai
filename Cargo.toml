@@ -9,7 +9,11 @@ members = [
     "crates/llm-serve",
     "crates/llm-cli",
     "crates/llm-ingest",
+    "crates/llm-knowledge",
+    "crates/llm-knowledge-py",
+    "crates/llm-router",
     "crates/llm-salviers",
+    "crates/llm-video",
     "crates/thotgrad",
 ]
 

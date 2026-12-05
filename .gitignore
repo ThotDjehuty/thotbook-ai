@@ -45,3 +45,7 @@ training_metrics.jsonl
 # Third-party reference papers kept locally, never published
 papers/Ver_Ano_Sim_using_MP.pdf
 papers/*.bak-*
+
+# Built Python extension modules (maturin develop) and generated pipeline output
+*.abi3.so
+/output/

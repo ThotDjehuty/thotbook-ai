@@ -35,8 +35,10 @@ DEFAULT_CONFIG = REPO.parent / "opencode.json"
 
 BACKENDS = {
     "candle": {
-        "provider_id": "thotbook",
-        "provider_name": "ThotBook-AI (local, candle)",
+        # "thotbook" itself is the router (scripts/opencode_thotbook_agent.py):
+        # direct candle access lives under its own id so the two never clash.
+        "provider_id": "thotbook-candle",
+        "provider_name": "ThotBook-AI (local, candle, direct)",
         "base_url": "http://127.0.0.1:8100/v1",
         "api_key": "thotbook-local",
         "context": 16384,

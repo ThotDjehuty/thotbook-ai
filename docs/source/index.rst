@@ -34,6 +34,8 @@ open-source.
    getting_started
    architecture
    schemas
+   agent
+   knowledge
 
 .. toctree::
    :maxdepth: 2

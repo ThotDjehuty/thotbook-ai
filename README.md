@@ -57,6 +57,9 @@ Every stage reads from / writes to an **Apache Arrow → Delta Lake** lakehouse
 | M5 | `llm-serve` | Private OpenAI-compatible Qwen3-8B server (candle, CPU) + `/v1/embeddings` | ✅ implemented |
 | M6 | `llm-corpus` (crawler) | arXiv reference-closure citation crawler → `datasets.citations` | 🚧 planned |
 | **M7** | `llm-auto` | **Autonomous orchestration**: task decomposition, sub-agents, self-training, paper generation | ✅ implemented |
+| **M8** | `llm-video` | **Video → knowledge**: information-geometric topic extraction, course/paper synthesis, ThotCloud Research zoom, semantic video discovery | ✅ implemented |
+| **M9** | `llm-knowledge` (+ `-py`) | **Learnt corpus**: concept space (randomised SVD), summaries that minimise reconstruction loss, TDA links (optimiz-rs), egress filter against membership inference, private per-researcher spaces | ✅ implemented |
+| **M10** | `llm-router` | **Agent runtime**: picks the free local models that fit in host memory (several at once), one OpenAI-compatible endpoint; ThotBook-AI as an opencode agent | ✅ implemented |
 
 ## Design principles
 
@@ -79,13 +82,17 @@ Every stage reads from / writes to an **Apache Arrow → Delta Lake** lakehouse
 
 ```text
 thotbook-ai/
-├── Cargo.toml                  # workspace root (6 members)
+├── Cargo.toml                  # workspace root (14 members)
 ├── crates/
 │   ├── llm-corpus/             # M1: SQLite → redacted Arrow → Delta
 │   ├── llm-tokenize/           # M2: tokenizer + sharded Arrow IPC
 │   ├── llm-train/              # M3: QLoRA SFT (placeholder → in dev)
 │   ├── llm-rag/                # M4: embeddings + HNSW (placeholder → in dev)
 │   ├── llm-serve/              # M5: axum OpenAI-compatible server
+│   ├── llm-video/              # M8: video → topics (Fisher–Rao), course, discovery
+│   ├── llm-knowledge/          # M9: learnt corpus, TDA links, egress, --space (thotbook-know)
+│   ├── llm-knowledge-py/       # M9: Python bindings (maturin)
+│   ├── llm-router/             # M10: memory-aware model router (thotbook-router)
 │   └── llm-cli/                # unified CLI entrypoint (placeholder)
 ├── python/thotbook_ai/          # thin Python connectors (polars/pyarrow)
 ├── data/                       # lakehouse + tokenized shards (gitignored)
@@ -214,6 +221,49 @@ python -m thotbook_ai health     # server status
 python -m thotbook_ai chat "What is a fibration?"   # local inference
 ```
 
+## ThotBook-AI as an opencode agent (M10)
+
+```sh
+make ollama-install      # Ollama's signed build (macOS) — or install it your way
+make router-pull         # the free models this host can run, best of each family
+make router-plan         # what fits in memory now, what runs together
+make router-install      # always-on router (launchd) + the opencode agent
+opencode run --agent thotbook-ai "…"     # or Tab to the agent in the TUI
+```
+
+`thotbook-router` serves `http://127.0.0.1:8190/v1`. With `model:
+"thotbook-ai"` it chooses, per request, among the **free, local** models the
+host can hold **now**:
+
+* **Memory first, mandatory.** Available memory (macOS `vm_stat`, Linux
+  `MemAvailable`) minus a reserve (3 GB) is the budget. Each model is sized
+  as weights + KV cache for the context (16k, q8_0 cache) + buffers, or by its
+  measured size once loaded. The plan keeps the best tool-capable model, then
+  every other model that still fits — they run **side by side**, and a
+  request goes to the best *idle* one, so concurrent requests use several
+  models. A model that is not resident is loaded only after idle ones are
+  unloaded to make room; if it still does not fit, the answer is **507**,
+  never swap.
+* **Free and local only.** Ollama (llama.cpp) runs the GGUF models —
+  Llama 3.2, Phi-4 mini, Granite 3.3, Mistral, Gemma 3, Qwen…; hosted
+  (`-cloud`) models are never used. AmentI (`llm-serve`, with the learnt
+  corpus) is listed as `amenti`.
+* **No OpenAI model, ever**: GPT, o-series, Codex, gpt-oss weights and
+  OpenAI endpoints are refused in code (router, `thotbook-know --llm`).
+* **opencode's free models too.** `make opencode-agent` also installs one
+  helper subagent per *free* opencode (Zen) model with tool calling and a
+  disclosed, non-OpenAI vendor (DeepSeek, NVIDIA Nemotron, Xiaomi MiMo,
+  Tencent Hy, …; undisclosed "stealth" models are left out). The agent fans
+  independent sub-tasks out to several of them in parallel; they are hosted,
+  so they get public material and code only — `thotbook-know` is denied to
+  them and the MCP answers them public-only.
+* **Agents need tools**: requests that carry tools only go to tool-capable
+  models. Streaming answers send headers at once and keep-alive comments while
+  a CPU model reads a long prompt, so clients do not time out.
+
+`GET /v1/router/status` shows the plan; `make opencode-agent` (re)writes the
+opencode provider `thotbook` and installs the agent.
+
 ## A free Copilot, built by us
 
 thotbook-ai is the model side of the HFThot Research Lab toolset: the
@@ -273,6 +323,53 @@ make train-historia     # ingest -> tokenize -> CPU LoRA, end to end
 `make historia-db` exists because the `historia-mcp` copy of `historia.db` is
 truncated at exactly 1,000,000,000 bytes and fails `pragma integrity_check`;
 the session files themselves are intact, so the index is rebuilt from those.
+
+## Video → course, paper, and the next video (M8)
+
+`llm-video` turns a YouTube URL into a navigable map of what is actually said
+in it, and then into something you can read, extend, or search with.
+
+```sh
+make video-demo                                    # the whole chain, offline
+make video-analyse  VIDEO=https://youtu.be/<id>    # topics, ruptures, references
+make video-course   VIDEO=<id>                     # course.md   (PAPER=1 -> .tex)
+make video-zoom     VIDEO=<id> TOPIC_ID=2 QUESTION="..."
+make video-discover VIDEO=<id> TOPIC_IDS=1,2       # the closest videos
+```
+
+**How it decides.** Each ~45 s window of transcript is embedded and projected
+onto the simplex `Δ^K` of the video's own topics, as the posterior of a von
+Mises–Fisher mixture. That simplex is a statistical manifold, and the Fisher
+information metric is its natural geometry, so every structural question
+becomes a measurement on it:
+
+| Question | Measurement |
+| --- | --- |
+| Where does a chapter start? | Local maxima of `d_FR(p_left, p_right)` between the Fréchet means either side of the cut |
+| How fast is the speaker moving between ideas? | Arc length per second, `d_FR(p_t, p_{t+1}) / Δt` |
+| Is this passage a digression? | `d_FR(p_span, p_video)` against the video's barycentre |
+| Does another video cover the same ground? | `shape × coverage`: `1 - d_FR/π` on the topical coordinates, times the mass that is not background |
+
+with `d_FR(p,q) = 2 arccos Σ_k √(p_k q_k)`, the geodesic distance of the Fisher
+metric. The simplex carries an extra **background** coordinate, calibrated from
+the mean similarity between distinct anchors, so "about none of these topics"
+is its own place on the manifold rather than the centre of it — without it, a
+video spread thinly over everything out-ranks one that covers a topic deeply.
+
+**The model never decides the structure.** Clustering and segmentation are
+unsupervised and reproducible for a fixed seed; the LLM only names the regions
+and writes the prose. Changing model changes the wording, never the chapters.
+
+**Everything degrades instead of failing.** No `yt-dlp` → the player API; no
+embedding server → a hashed lexical embedder; no language model → TF-IDF
+labels. The output always states which path produced it, and `make video-demo`
+runs the full chain with none of the three.
+
+**Zoom** takes a span or a topic and queries the private corpus — the same
+`chunks.jsonl` that `thotbook ingest` writes, or a ThotCloud Research endpoint
+— then writes a brief that keeps *what the video says* and *what the corpus
+says* visibly apart. Every claim in a generated course carries the timecode it
+came from.
 
 ## The runnable guide
 

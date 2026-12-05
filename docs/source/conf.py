@@ -13,8 +13,8 @@ sys.path.insert(0, os.path.abspath("../../python/thotbook_ai"))
 project = "thotbook-ai"
 copyright = "2026, HFThot Research Lab"
 author = "HFThot Research Lab"
-release = "0.3.0"
-version = "0.3.0"
+release = "0.5.0"
+version = "0.5.0"
 
 # -- General configuration ---------------------------------------------------
 extensions = [
