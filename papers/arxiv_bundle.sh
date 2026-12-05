@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # arxiv_bundle.sh — build the arXiv submission bundle for thotbook_ai_arxiv
-# (ArXiv Submission Agent protocol, PART C2 — idempotent rerun). Local-only.
+# (Paper Submission Agent protocol, PART C2 — idempotent rerun). Local-only.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
