@@ -101,6 +101,9 @@ async fn main() {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).init();
     let cli = Cli::parse();
     let http = backend::client();
+    // Swap thrashing is a rate: take a first sample now so the first plan sees it.
+    let _ = host_memory();
+    std::thread::sleep(std::time::Duration::from_millis(1200));
     match &cli.cmd {
         Cmd::Serve { host, port, spawn_ollama } => {
             let mut child = None;
