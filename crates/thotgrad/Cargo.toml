@@ -19,7 +19,9 @@ pyo3 = { version = "0.21", features = ["extension-module", "abi3-py38"], optiona
 numpy = { version = "0.21", optional = true }
 
 [features]
-default = ["python"]
+# Pure Rust by default, so `cargo test --workspace` links (a PyO3 extension
+# module has no libpython to link against). maturin enables "python".
+default = []
 python = ["dep:pyo3", "dep:numpy"]
 
 [dev-dependencies]

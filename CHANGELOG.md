@@ -3,6 +3,76 @@
 All notable changes to thotbook-ai are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0] - 2026-12-05
+
+### Added — ThotBook-AI as an agent on free local models (`llm-router`, M10)
+
+- **`thotbook-router`**: one OpenAI-compatible endpoint (`127.0.0.1:8190/v1`)
+  in front of every *free, local* model. `model: "thotbook-ai"` lets it
+  choose per request: the budget is the memory available without swapping
+  (macOS `vm_stat`, Linux `MemAvailable`) minus a reserve, and nothing new is
+  loaded under kernel memory pressure. Each model is sized as weights + KV
+  cache for the context + buffers (measured once resident). The plan keeps the
+  best tool-capable model and every other one that still fits; requests go to
+  the best *idle* model, so concurrent requests run on several models at once.
+  A model that cannot fit is refused with 507 — never swapped in. Hosted
+  ("-cloud") models are never used.
+- Backends: Ollama (llama.cpp GGUF: Llama 3.2, Phi-4 mini, Granite 3.3,
+  Mistral, Gemma 3, Qwen…) and AmentI (`llm-serve`). Streaming answers send
+  headers at once and keep-alive comments while a CPU model reads the prompt.
+- `thotbook-router plan | pull --auto | serve [--spawn-ollama]`; Make targets
+  `ollama-install`, `router-pull`, `router-plan`, `router-install` (launchd),
+  `opencode-agent` (provider `thotbook` → router; agent `thotbook-ai`).
+- **No OpenAI model, ever**: `is_openai()` refuses GPT / o-series / Codex /
+  gpt-oss / embedding / Whisper names and OpenAI hosts in the router and in
+  `thotbook-know --llm`; the `OPENAI_API_KEY` fallback is gone.
+- **opencode's free models as parallel helpers**: one `thotbook-free-*`
+  subagent per free Zen model with tools and a disclosed non-OpenAI vendor;
+  hosted, so public material only (`thotbook-know` denied to them).
+- Memory pressure: the plan freezes under kernel pressure or swap thrashing
+  (≥ 2 000 swap-ins/s) and idle models are unloaded when it is critical.
+- Docs: `docs/source/agent.rst`, `docs/source/knowledge.rst`.
+
+### Added — the learnt corpus (`llm-knowledge`, `llm-knowledge-py`, M9)
+
+- `thotbook-know {backfill, ingest, retrain, watch, ask, doc, chat, stats}`:
+  concept space by randomised SVD, summaries that minimise reconstruction
+  loss, equations and references (arXiv LaTeX when available), links weighted
+  by persistent homology (optimiz-rs), Delta tables, SFT shards.
+- Egress filter against membership inference: public / private / restricted
+  documents; remote audiences see public ones only (ranks, no scores, hidden =
+  missing, rate limit + audit). Public-only shared training shards.
+- `--space DIR`: one researcher's corpus learnt alone (ThotBook Research).
+- `watch --mirror SRC=DEST`: one-way PDF mirror before each pass.
+- Python bindings (maturin, GIL released for heavy calls).
+
+### Added — video → knowledge (`llm-video`, M8)
+
+- Topic extraction on the Fisher–Rao geometry of the topic simplex, chapters,
+  course/paper synthesis, corpus zoom, semantic video discovery; synthetic
+  offline fixtures (`make video-demo`).
+
+### Changed
+
+- `llm-serve` injects the learnt corpus into chat (egress-filtered when bound
+  beyond loopback), honours `"knowledge": false` per request (advertised as
+  `knowledge_opt_out` on `/health`), merges a trained head LoRA (`--lora-dir`).
+- opencode provider ids: `thotbook` is the router; direct candle access is
+  `thotbook-candle` (`make opencode-register`).
+- `llm-knowledge-py`: PyO3 `extension-module` is a feature maturin enables, so
+  `cargo test --workspace` links.
+
+### Fixed
+
+- **`cargo test --workspace` never linked**: `thotgrad` built its PyO3
+  extension module by default, which has no libpython to link against
+  (exit 101 with zero tests — the red cell of the runnable guide). It is pure
+  Rust by default now; maturin turns `python` on. The whole workspace is
+  green: 357 tests passed, 0 failed, 1 ignored, across 36 targets.
+- Host paths and tailnet names removed from sources and tests
+  (`llm-video` MCP default command, `llm-knowledge` egress test).
+- Built Python extensions and generated `output/` are no longer tracked.
+
 ## [0.4.0] - 2026-10-20
 
 ### Fixed — `thotbook serve` never worked
