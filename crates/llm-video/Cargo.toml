@@ -1,0 +1,16 @@
+[package]
+name = "llm-video"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Information-geometric topic extraction from video transcripts, course/paper synthesis, and semantic video discovery"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+ureq = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+rayon = { workspace = true }
+fancy-regex = { workspace = true }
+uuid = { version = "1", features = ["v4"] }

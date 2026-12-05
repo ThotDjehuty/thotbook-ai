@@ -24,3 +24,4 @@ llm-serve = { path = "../llm-serve" }
 llm-ingest = { path = "../llm-ingest" }
 llm-salviers = { path = "../llm-salviers" }
 llm-auto = { path = "../llm-auto" }
+llm-video = { path = "../llm-video" }

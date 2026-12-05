@@ -1,8 +1,13 @@
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
+mod video_cmd;
+
 #[derive(Parser)]
-#[command(name = "thotbook", about = "thotbook-ai — private LLM training & serving")]
+#[command(
+    name = "thotbook",
+    about = "thotbook-ai — private LLM training & serving"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -45,7 +50,11 @@ enum Commands {
     /// Start continuous training
     Train {
         /// Training data path (JSONL of tokenised records)
-        #[arg(long, required_unless_present = "owner_shards", conflicts_with = "owner_shards")]
+        #[arg(
+            long,
+            required_unless_present = "owner_shards",
+            conflicts_with = "owner_shards"
+        )]
         data: Option<PathBuf>,
 
         /// Train on one tenant's `polarway-learn` shards instead: a directory
@@ -99,6 +108,12 @@ enum Commands {
     Auto {
         #[command(subcommand)]
         action: AutoAction,
+    },
+
+    /// Video → topics, course, zoom, and semantic video discovery
+    Video {
+        #[command(subcommand)]
+        action: video_cmd::VideoAction,
     },
 
     /// Generate a research paper
@@ -166,8 +181,7 @@ enum RagAction {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
 
@@ -195,18 +209,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             llm_serve::serve(config).await?;
         }
 
-        Commands::Ingest { sources, output, max_tokens, overlap_tokens } => {
-            tracing::info!(?sources, ?output, max_tokens, overlap_tokens, "starting ingestion");
+        Commands::Ingest {
+            sources,
+            output,
+            max_tokens,
+            overlap_tokens,
+        } => {
+            tracing::info!(
+                ?sources,
+                ?output,
+                max_tokens,
+                overlap_tokens,
+                "starting ingestion"
+            );
             let config = llm_ingest::IngestConfig {
                 sources,
                 output: Some(output),
-                chunk_config: llm_ingest::chunker::ChunkConfig { max_tokens, overlap_tokens },
+                chunk_config: llm_ingest::chunker::ChunkConfig {
+                    max_tokens,
+                    overlap_tokens,
+                },
             };
             let pipeline = llm_ingest::IngestPipeline::new(config);
             let report = pipeline.run()?;
             println!(
                 "Ingestion complete: {} files, {} chunks, {} errors",
-                report.files_processed, report.chunks_created, report.errors.len()
+                report.files_processed,
+                report.chunks_created,
+                report.errors.len()
             );
             match &report.output_path {
                 Some(p) => println!("Chunks written to {}", p.display()),
@@ -319,12 +349,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut embedder = llm_rag::OllamaEmbedder::from_env()?;
                 let qv = embedder.embed(&query)?;
                 let engine = &store.engine;
-                let results = engine.search(&qv, &query, &llm_rag::SearchConfig {
-                    top_k,
-                    ..Default::default()
-                });
+                let results = engine.search(
+                    &qv,
+                    &query,
+                    &llm_rag::SearchConfig {
+                        top_k,
+                        ..Default::default()
+                    },
+                );
                 for (i, r) in results.iter().enumerate() {
-                    println!("{}. [{}] (score: {:.3}) {}", i + 1, r.source, r.score, &r.text[..r.text.len().min(100)]);
+                    println!(
+                        "{}. [{}] (score: {:.3}) {}",
+                        i + 1,
+                        r.source,
+                        r.score,
+                        &r.text[..r.text.len().min(100)]
+                    );
                 }
             }
         },
@@ -352,18 +392,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Auto { action } => match action {
             AutoAction::Research { topic, max_iter } => {
                 tracing::info!(%topic, max_iter, "starting autonomous research");
-                
+
                 // Create orchestrator with default config
                 let config = llm_auto::OrchestratorConfig::default();
                 let mut orchestrator = llm_auto::Orchestrator::new(config);
-                
+
                 // Create initial research task
-                let task = llm_auto::Task::new(
-                    &topic,
-                    llm_auto::TaskType::Research,
-                    topic.clone(),
-                );
-                
+                let task = llm_auto::Task::new(&topic, llm_auto::TaskType::Research, topic.clone());
+
                 // Execute the task
                 match orchestrator.execute(task).await {
                     Ok(result) => {
@@ -381,13 +417,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
 
-            AutoAction::Extract { session_corpus, output } => {
-                tracing::info!(?session_corpus, ?output, "extracting training data from session corpus");
+            AutoAction::Extract {
+                session_corpus,
+                output,
+            } => {
+                tracing::info!(
+                    ?session_corpus,
+                    ?output,
+                    "extracting training data from session corpus"
+                );
 
                 // Use TrainingOrchestrator to extract task/response pairs
                 let orchestrator = llm_auto::training::TrainingOrchestrator::new(
                     session_corpus.clone(),
-                    output.parent().unwrap_or(&PathBuf::from("data")).to_path_buf(),
+                    output
+                        .parent()
+                        .unwrap_or(&PathBuf::from("data"))
+                        .to_path_buf(),
                 );
 
                 // Get session-corpus stats first
@@ -415,14 +461,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
 
-            AutoAction::Improve { data_dir, threshold } => {
+            AutoAction::Improve {
+                data_dir,
+                threshold,
+            } => {
                 tracing::info!(?data_dir, threshold, "starting self-improvement loop");
 
                 let orchestrator = llm_auto::training::TrainingOrchestrator::new(
                     data_dir.join("session-corpus"),
                     data_dir.clone(),
                 );
-                
+
                 // Check current training data
                 match orchestrator.count_examples() {
                     Ok(count) => {
@@ -431,8 +480,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             println!("Need at least 100 examples before retraining.");
                             println!("Run 'thotbook auto extract' first to gather training data.");
                         } else {
-                            println!("Ready for training. Run 'thotbook train --data {:?}'", 
-                                orchestrator.training_data_path());
+                            println!(
+                                "Ready for training. Run 'thotbook train --data {:?}'",
+                                orchestrator.training_data_path()
+                            );
                         }
                     }
                     Err(e) => {
@@ -443,11 +494,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         },
 
-        Commands::Paper { topic, output, sections } => {
+        Commands::Video { action } => {
+            // Blocking HTTP and process calls throughout: run them off the
+            // async runtime so a long fetch cannot stall the reactor.
+            tokio::task::block_in_place(|| video_cmd::run(action))?;
+        }
+
+        Commands::Paper {
+            topic,
+            output,
+            sections,
+        } => {
             tracing::info!(%topic, ?output, sections, "generating research paper");
-            
+
             std::fs::create_dir_all(&output)?;
-            
+
             let config = llm_auto::paper::PaperConfig {
                 inference_url: "http://127.0.0.1:8100".to_string(),
                 output_dir: output.clone(),
@@ -455,11 +516,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ..Default::default()
             };
             let mut generator = llm_auto::paper::PaperGenerator::new(config);
-            
+
             match generator.generate(&topic).await {
                 Ok(paper) => {
                     // Write LaTeX output
-                    let slug = topic.to_lowercase()
+                    let slug = topic
+                        .to_lowercase()
                         .chars()
                         .filter(|c| c.is_alphanumeric() || *c == ' ')
                         .collect::<String>()
@@ -469,7 +531,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .join("_");
                     let tex_path = output.join(format!("{}.tex", slug));
                     std::fs::write(&tex_path, &paper.content)?;
-                    
+
                     println!("\n=== Paper Generated ===");
                     println!("Title: {}", paper.title);
                     println!("Sections: {}", paper.sections.len());
