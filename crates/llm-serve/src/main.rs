@@ -46,6 +46,14 @@ struct Cli {
     /// Nucleus sampling probability.
     #[arg(long)]
     top_p: Option<f64>,
+
+    /// llm-knowledge state directory: augment every chat with the learnt corpus.
+    #[arg(long)]
+    knowledge_dir: Option<PathBuf>,
+
+    /// LoRA checkpoint from `thotbook train` (merged into the output head).
+    #[arg(long)]
+    lora_dir: Option<PathBuf>,
 }
 
 impl From<Cli> for ServeOverrides {
@@ -59,6 +67,8 @@ impl From<Cli> for ServeOverrides {
             max_tokens: cli.max_tokens,
             temperature: cli.temperature,
             top_p: cli.top_p,
+            knowledge_dir: cli.knowledge_dir,
+            lora_dir: cli.lora_dir,
         }
     }
 }

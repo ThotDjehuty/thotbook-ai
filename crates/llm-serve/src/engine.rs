@@ -1,7 +1,7 @@
 //! Generation engine: Qwen3-8B tokenizer + candle model, greedy/temperature sampling.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use candle_core::{DType, Device, Tensor};
 use candle_nn::VarBuilder;
@@ -274,7 +274,7 @@ impl Engine {
         let device = Device::Cpu;
         let raw = std::fs::read(&config_path)
             .map_err(|e| ServeError::Io { path: config_path.clone(), source: e })?;
-        let model_config: Qwen3Config = serde_json::from_slice(&raw).map_err(|e| {
+        let mut model_config: Qwen3Config = serde_json::from_slice(&raw).map_err(|e| {
             ServeError::config(format!("invalid `{}`: {e}", config_path.display()))
         })?;
 
@@ -284,7 +284,13 @@ impl Engine {
             layers = model_config.num_hidden_layers,
             "loading qwen3 weights (cpu)"
         );
-        let tensors = load_shards(&shards, &device)?;
+        let mut tensors = load_shards(&shards, &device)?;
+        if let Some(dir) = &config.lora_dir {
+            merge_head_lora(&mut tensors, dir, &device)?;
+            // The merged head is its own tensor; the input embeddings stay
+            // the base ones.
+            model_config.tie_word_embeddings = false;
+        }
         // F32, not F16: this crate depends on accelerate-src (Cargo.toml), which
         // enables candle's Accelerate backend, and Accelerate has no f16 matmul
         // -- every completion used to fail with
@@ -330,6 +336,38 @@ impl Engine {
             eos_token,
         })
     }
+}
+
+/// Merge a head LoRA (`out = h·W_headᵀ + s·(h·A)·B`, s = α/r) into the
+/// head weight: `W' = W + s·(A·B)ᵀ`. Exact, so generation needs no change.
+/// α comes from `LLM_SERVE_LORA_ALPHA` (default 16, the trainer's default).
+fn merge_head_lora(tensors: &mut HashMap<String, Tensor>, dir: &Path, device: &Device) -> Result<(), ServeError> {
+    let load = |file: &str, key: &str| -> Result<Tensor, ServeError> {
+        let p = dir.join(file);
+        let mut m = candle_core::safetensors::load(&p, device).map_err(ServeError::Candle)?;
+        m.remove(key)
+            .ok_or_else(|| ServeError::config(format!("{} has no tensor `{key}`", p.display())))?
+            .to_dtype(DType::F32)
+            .map_err(ServeError::Candle)
+    };
+    let a = load("lm_head_a.safetensors", "a")?; // [hidden, rank]
+    let b = load("lm_head_b.safetensors", "b")?; // [rank, vocab]
+    let rank = a.dims().get(1).copied().unwrap_or(1).max(1);
+    let alpha: f64 = std::env::var("LLM_SERVE_LORA_ALPHA").ok().and_then(|v| v.parse().ok()).unwrap_or(16.0);
+    let delta = (a.matmul(&b).map_err(ServeError::Candle)? * (alpha / rank as f64))
+        .map_err(ServeError::Candle)?
+        .t()
+        .map_err(ServeError::Candle)?; // [vocab, hidden]
+    let base = tensors
+        .get("lm_head.weight")
+        .or_else(|| tensors.get("model.embed_tokens.weight"))
+        .ok_or_else(|| ServeError::config("no lm_head / embed_tokens weight to merge the LoRA into"))?
+        .to_dtype(DType::F32)
+        .map_err(ServeError::Candle)?;
+    let merged = (base + delta).map_err(ServeError::Candle)?;
+    tracing::info!(dir = %dir.display(), rank, alpha, "merged head LoRA into lm_head");
+    tensors.insert("lm_head.weight".to_string(), merged);
+    Ok(())
 }
 
 /// Read every safetensors shard into memory and merge into a single tensor map.

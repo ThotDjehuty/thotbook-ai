@@ -38,6 +38,14 @@ pub struct ServeConfig {
     pub temperature: f64,
     /// Default nucleus sampling probability.
     pub top_p: f64,
+    /// State directory of `llm-knowledge` (`data/knowledge`). When set, every
+    /// chat request is augmented with what the corpus pipeline has learnt.
+    #[serde(default)]
+    pub knowledge_dir: Option<PathBuf>,
+    /// A `thotbook train` LoRA checkpoint (`lm_head_a/b.safetensors`) merged
+    /// into the output head at load: what training taught the weights.
+    #[serde(default)]
+    pub lora_dir: Option<PathBuf>,
 }
 
 impl Default for ServeConfig {
@@ -51,6 +59,8 @@ impl Default for ServeConfig {
             max_tokens: DEFAULT_MAX_TOKENS,
             temperature: DEFAULT_TEMPERATURE,
             top_p: DEFAULT_TOP_P,
+            knowledge_dir: None,
+            lora_dir: None,
         }
     }
 }
@@ -66,6 +76,8 @@ pub struct ServeOverrides {
     pub max_tokens: Option<usize>,
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
+    pub knowledge_dir: Option<PathBuf>,
+    pub lora_dir: Option<PathBuf>,
 }
 
 fn env_str(vars: &HashMap<String, String>, name: &str) -> Option<String> {
@@ -111,6 +123,16 @@ impl ServeConfig {
             max_tokens: env_num(vars, &name("MAX_TOKENS"))?.unwrap_or(d.max_tokens),
             temperature: env_num(vars, &name("TEMPERATURE"))?.unwrap_or(d.temperature),
             top_p: env_num(vars, &name("TOP_P"))?.unwrap_or(d.top_p),
+            // `off` disables; unset uses the pipeline's state dir
+            // (~/.thotcloud/knowledge) when it holds an index.
+            knowledge_dir: match env_str(vars, &name("KNOWLEDGE_DIR")) {
+                Some(v) if v == "off" => None,
+                Some(v) => Some(PathBuf::from(v)),
+                None => [llm_knowledge::config::default_state_dir(), PathBuf::from("data/knowledge")]
+                    .into_iter()
+                    .find(|d| d.join("index/stamp").exists()),
+            },
+            lora_dir: env_str(vars, &name("LORA_DIR")).map(PathBuf::from),
         })
     }
 
@@ -139,6 +161,12 @@ impl ServeConfig {
         }
         if let Some(v) = o.top_p {
             self.top_p = v;
+        }
+        if let Some(v) = &o.knowledge_dir {
+            self.knowledge_dir = Some(v.clone());
+        }
+        if let Some(v) = &o.lora_dir {
+            self.lora_dir = Some(v.clone());
         }
     }
 }

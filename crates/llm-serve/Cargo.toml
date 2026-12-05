@@ -19,6 +19,7 @@ tracing-subscriber.workspace = true
 thiserror.workspace = true
 clap.workspace = true
 walkdir.workspace = true
+llm-knowledge = { path = "../llm-knowledge", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 accelerate-src = "0.3.2"
