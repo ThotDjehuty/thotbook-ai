@@ -1,0 +1,18 @@
+[build-system]
+requires = ["maturin>=1.0,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "thotbook-knowledge"
+description = "ThotBook-AI learnt corpus from Python: search, ask, ingest, parallel CPU re-fit (Rust core)"
+requires-python = ">=3.8"
+license = { text = "MIT OR Apache-2.0" }
+dynamic = ["version"]
+
+[project.scripts]
+thotbook-knowledge = "thotbook_knowledge.__main__:main"
+
+[tool.maturin]
+python-source = "python"
+module-name = "thotbook_knowledge.thotbook_knowledge_core"
+features = ["extension-module"]

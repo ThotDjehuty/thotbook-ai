@@ -1,0 +1,20 @@
+[package]
+name = "llm-knowledge-py"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Python bindings of llm-knowledge: learn, re-fit (parallel, GIL released) and question the corpus from Python"
+
+[lib]
+name = "thotbook_knowledge_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+llm-knowledge = { path = "../llm-knowledge" }
+serde_json = { workspace = true }
+pyo3 = { version = "0.21", features = ["abi3-py38"] }
+
+[features]
+# maturin turns this on (pyproject.toml); `cargo test --workspace` links
+# without it, so the workspace builds and tests with plain cargo.
+extension-module = ["pyo3/extension-module"]

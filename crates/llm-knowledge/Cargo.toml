@@ -1,0 +1,39 @@
+[package]
+name = "llm-knowledge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Learn documents into a TDA-linked concept space: thot-fs + wiki outputs, lakehouse tables, SFT shards, retrieval for AmentI"
+
+[features]
+# The retrieval core (model, index, search) builds with no feature, so the
+# server can depend on it without PDF extraction, Delta or HTTP clients.
+default = ["extract", "lakehouse", "llm"]
+extract = ["dep:llm-ingest"]
+lakehouse = ["dep:deltalake", "dep:tokio", "dep:url"]
+llm = ["dep:ureq", "dep:flate2", "dep:tar"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+rayon = { workspace = true }
+walkdir = { workspace = true }
+clap = { workspace = true }
+regex = "1"
+sha2 = "0.10"
+ndarray = "0.15"
+optimizr = { workspace = true }
+llm-ingest = { path = "../llm-ingest", optional = true }
+deltalake = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+url = { version = "2", optional = true }
+ureq = { workspace = true, optional = true }
+flate2 = { version = "1", optional = true }
+tar = { version = "0.4", optional = true }
+
+[[bin]]
+name = "thotbook-know"
+path = "src/bin/thotbook-know.rs"
+# The lakehouse feature is optional: the per-researcher build that runs in
+# the ThotBook wiki container (`--space`) never writes Delta tables.
+required-features = ["extract", "llm"]
