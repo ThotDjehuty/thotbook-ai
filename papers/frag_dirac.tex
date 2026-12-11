@@ -10,7 +10,14 @@ solution and its reduction to the $\cos kx$, $\sin kx$ target pair --- so
 that the reader can see exactly what the network was made to reproduce.
 The section adds no new empirical results; its only numerical
 content is the machine-precision verification of the underlying algebra
-(Section~\ref{sec:dirac-clifford}).
+(Section~\ref{sec:dirac-clifford}). The same construction was reached from
+the other end in this version: the video analysis of
+Section~\ref{sec:video-results} isolated, in a video of Dirac's peers, a
+topic built on Bohr's anecdote of Dirac's ``square root of a matrix'' ---
+the Clifford relation of Section~\ref{sec:dirac-clifford-forcing} --- and
+the article written from that analysis~\cite{hfthot2026dirac} uses this
+appendix's derivation and the checks of notebook
+\texttt{05\_dirac\_spinors.ipynb}.
 
 \subsection{Clifford Structure Forces Matrix Coefficients}
 \label{sec:dirac-clifford-forcing}
@@ -169,13 +176,13 @@ the \emph{relative} components are not. The grading convention executed in
 this project fixes the freedom as follows: the even component is the pure
 quadrature $u(x)=\cos kx$, while the odd component carries the eigenspinor
 ratio with the sign dictated by the first-order system,
-$v(x)=-\dfrac{k}{E+m}\sin kx=-\tfrac{\sqrt3}{2}\sin kx$ for the benchmark
+$v(x)=-\dfrac{k}{E+m}\sin kx=-\tfrac{1}{\sqrt3}\sin kx$ for the benchmark
 values $E=2$, $m=1$, so the pair solves
 $\mathrm{d}u/\mathrm{d}x=+(E{+}m)v$ and
 $\mathrm{d}v/\mathrm{d}x=-(E{-}m)u$ exactly.  The ratio itself is verified
 independently in the companion notebook
 (\texttt{05\_dirac\_spinors.ipynb}): the $2\times2$ eigensystem of
-$\alpha k+\beta m$ returns $\phi_2/\phi_1=k/(E+m)=\sqrt3/2$ to float64
+$\alpha k+\beta m$ returns $\phi_2/\phi_1=k/(E+m)=1/\sqrt3$ to float64
 round-off, so the graded target and the dispersion argument are two faces
 of the same eigenspinor.
 \end{remark}

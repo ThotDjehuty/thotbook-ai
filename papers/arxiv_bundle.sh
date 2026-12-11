@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 TEX=thotbook_ai_arxiv.tex
-FRAGS=(frag_info_geometry.tex frag_dirac.tex)
+FRAGS=(frag_info_geometry.tex frag_dirac.tex sec_multimodal.tex sec_retrieval_findings.tex sec_specialists.tex gen_video.tex gen_retrieval.tex gen_specialists.tex)
 SUB=arxiv_submission
 
 rm -rf "$SUB" "$SUB.tar.gz"

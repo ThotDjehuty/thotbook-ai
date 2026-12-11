@@ -33,6 +33,21 @@ pub struct Transcript {
     #[serde(default)]
     pub language: String,
     pub cues: Vec<Cue>,
+    /// The uploader's (or YouTube's automatic) chapters, when the source has any.
+    #[serde(default)]
+    pub chapters: Vec<Chapter>,
+    /// Tags and hashtags: the correctly spelt names that speech recognition
+    /// mangles (see [`crate::names`]).
+    #[serde(default)]
+    pub keywords: Vec<String>,
+}
+
+/// A chapter as published with the video.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Chapter {
+    pub start: f32,
+    pub end: f32,
+    pub title: String,
 }
 
 impl Transcript {

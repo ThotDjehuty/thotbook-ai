@@ -1,0 +1,412 @@
+% ============================================================================
+% Many small specialists versus one black-box model
+% Numbers: macros from gen_specialists.tex (code/specialists_sim.py).
+% ============================================================================
+\section{Many Small Specialists versus One Black-Box Model}
+\label{sec:specialists}
+
+The system above answers multimodal questions with a team: a caption
+fetcher, a 137M-parameter embedder, closed-form geometry, a zero-parameter
+name repair, a sparse index, a formula normaliser, and --- only when memory
+allows --- a 2--4\,GB local language model chosen by the router (M10). The
+usual alternative is one large model asked to do everything behind a single
+prompt. This section asks when the team is the better choice, under the
+constraint that actually binds on a private machine: \emph{what must be
+resident in memory, and what that costs in time}. We prove what can be
+proved, simulate the rest with every constant calibrated, and state where
+the monolith wins.
+
+
+\subsection{Setting}
+\label{sec:spec-setting}
+
+\begin{definition}[Tasks, budget, error laws]
+\label{def:spec-setting}
+Requests belong to $K$ task types with mixture $\pi\in\Delta^{K-1}$. The host
+keeps at most $M$ gigabytes of weights resident without swapping. A model
+devoting $s$ resident gigabytes to task $k$ answers it wrongly with
+probability
+\begin{equation}
+\varepsilon_k(s) = c_k + a_k\,s^{-\alpha},\qquad \alpha>0,\ a_k>0,\ c_k\ge0 .
+\label{eq:error-law}
+\end{equation}
+A \emph{monolith} of size $M$ shares its weights between tasks: it devotes a
+fraction $w_k$ of its capacity to task $k$ ($w\in\Delta^{K-1}$) and transfers
+a fraction $\rho\in[0,1]$ of the rest, so its effective capacity on task $k$
+is $M\,(\rho+(1-\rho)w_k)$. A \emph{specialist} serves one task only.
+\end{definition}
+
+The four modelling choices, and why each is the conservative one:
+(A1) the power law \eqref{eq:error-law} is the shape reported for
+language-model loss against parameter count~\cite{kaplan2020scaling,
+hoffmann2022chinchilla}; we bracket the exponent by
+$\alpha\in\{0.076, 0.15, 0.3\}$, from the loss exponent of~\cite{kaplan2020scaling}
+to the steeper exponents of downstream error rates. (A2) The residency budget
+is the binding constraint: on the measuring host the router's budget was
+$M = 3.21$\,GB with one 3B model loaded, and zero under memory pressure.
+(A3) On a CPU, autoregressive decoding is bound by memory bandwidth, so the
+time to serve a request scales with the resident bytes read per token
+\cite{pope2023scaling}. (A4) Transfer $\rho$ is the monolith's best
+argument; we let it range up to $0.97$.
+
+\subsection{Capacity: a R\'enyi-Entropy Gap}
+\label{sec:spec-capacity}
+
+Let $\bar a = \sum_k \pi_k a_k$, $q_k = \pi_k a_k/\bar a$ the cost-weighted
+task mixture, and $H_\beta(q) = \frac{1}{1-\beta}\log\sum_k q_k^\beta$ its
+R\'enyi entropy~\cite{renyi1961}.
+
+\begin{theorem}[Time-multiplexed capacity]
+\label{thm:renyi-gap}
+Let $\rho = 0$. The monolith's error is minimised by
+$w_k^\star = (\pi_k a_k)^{\beta}/\sum_j (\pi_j a_j)^{\beta}$ with
+$\beta = 1/(1+\alpha)$, and the smallest achievable excess over specialists
+that each use the whole budget is
+\begin{equation}
+\min_{w}\, \mathcal{E}_{\mathrm{mono}}(w) - \mathcal{E}_{\mathrm{spec}}
+\;=\; \bar a\, M^{-\alpha}\bigl(e^{\alpha H_\beta(q)} - 1\bigr)
+\;\le\; \bar a\, M^{-\alpha}\,(K^{\alpha}-1),
+\label{eq:renyi-gap}
+\end{equation}
+where $\mathcal{E}_{\mathrm{spec}} = \sum_k \pi_k\varepsilon_k(M)$. The gap is
+zero if and only if $q$ is concentrated on one task, and grows with the
+entropy of the task mixture.
+\end{theorem}
+
+\begin{proof}
+With $\rho=0$,
+$\mathcal{E}_{\mathrm{mono}}(w) = \sum_k \pi_k c_k + M^{-\alpha}\sum_k
+\pi_k a_k w_k^{-\alpha}$. Each term $w\mapsto w^{-\alpha}$ is strictly convex
+on $(0,1]$ and tends to $+\infty$ at $0$, so the minimum over the simplex is
+unique and interior. Stationarity of the Lagrangian,
+$-\alpha\,\pi_k a_k M^{-\alpha} w_k^{-\alpha-1} + \lambda = 0$, gives
+$w_k \propto (\pi_k a_k)^{1/(1+\alpha)}$, i.e.\ $w^\star$. Write
+$S = \sum_j (\pi_j a_j)^\beta$. Then
+$\sum_k \pi_k a_k (w_k^\star)^{-\alpha}
+= S^{\alpha}\sum_k (\pi_k a_k)^{1-\alpha\beta}
+= S^{\alpha}\sum_k (\pi_k a_k)^{\beta} = S^{1+\alpha}$,
+because $1-\alpha\beta = \beta$. Specialists contribute
+$M^{-\alpha}\sum_k\pi_k a_k = M^{-\alpha}\bar a$, so the gap is
+$M^{-\alpha}(S^{1+\alpha}-\bar a)$. With $\pi_k a_k = \bar a\, q_k$ and
+$\beta(1+\alpha)=1$,
+$S^{1+\alpha} = \bar a\,\bigl(\sum_k q_k^\beta\bigr)^{1+\alpha}$, and
+$(1+\alpha)\log\sum_k q_k^\beta = (1+\alpha)(1-\beta)H_\beta(q) = \alpha
+H_\beta(q)$, which is \eqref{eq:renyi-gap}. Since $H_\beta\ge0$ with
+equality exactly for point masses, and $H_\beta\le\log K$ with equality for
+the uniform law, the gap is non-negative, vanishes only for a single task,
+and is at most $\bar a M^{-\alpha}(K^\alpha-1)$.
+\end{proof}
+
+\begin{corollary}[Break-even misrouting]
+\label{cor:delta-star}
+If a router sends a request to the wrong specialist with probability $\delta$,
+and a misrouted request fails with probability $\bar\varepsilon$, specialists
+remain better than the best monolith ($\rho = 0$) if and only if
+$\delta < \delta^\star = \bar a M^{-\alpha}(e^{\alpha H_\beta(q)}-1)\,/\,
+(\bar\varepsilon - \mathcal{E}_{\mathrm{spec}})$.
+\end{corollary}
+
+\begin{proof}
+The specialists' error becomes
+$(1-\delta)\mathcal{E}_{\mathrm{spec}} + \delta\bar\varepsilon$; compare it
+with $\mathcal{E}_{\mathrm{spec}}$ plus the gap of
+Theorem~\ref{thm:renyi-gap}.
+\end{proof}
+
+With the calibration of Remark~\ref{rem:calibration} the closed form gives
+gaps of \thGapA, \thGapB{} and \thGapC{} for $\alpha = 0.076, 0.15, 0.3$, and a
+direct numerical minimisation over the simplex returns the same values to
+four decimals (\thGapNumA, \thGapNumB, \thGapNumC) with the same
+allocation $w^\star$; at $\alpha=0.3$ the break-even misrouting rate is
+$\delta^\star = \thDeltaStar$ (Fig.~\ref{fig:renyi}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.72\textwidth, height=5.0cm,
+    xmin=0, xmax=2.08, ymin=0,
+    xlabel={R\'enyi entropy $H_\beta(q)$ of the task mixture (nats)},
+    ylabel={error gap, monolith $-$ specialists},
+    axis lines*=left, ymajorgrids, grid style={black!10},
+    legend pos=north west, legend cell align=left, legend style={font=\small},
+    extra x ticks={0.6931,1.0986,1.6094,2.0794},
+    extra x tick labels={$K{=}2$,$K{=}3$,$K{=}5$,$K{=}8$},
+    extra x tick style={grid=major, grid style={okGray!40, dashed}, tick label style={font=\scriptsize, yshift=-1.1em}},
+]
+\addplot[okBlue, thick] coordinates {\thCurveA};
+\addplot[okTeal, thick] coordinates {\thCurveB};
+\addplot[okRed, thick] coordinates {\thCurveC};
+\addplot[only marks, mark=*, okRed] coordinates {(\thHC,\thGapC)};
+\legend{$\alpha=0.076$, $\alpha=0.15$, $\alpha=0.3$, calibration}
+\end{axis}
+\end{tikzpicture}
+\caption{Theorem~\ref{thm:renyi-gap}: the error a monolith gives up by
+sharing a fixed resident budget grows with the R\'enyi entropy of the task
+mixture; dashed lines mark uniform mixtures over $K$ tasks. The dot is the
+three-task calibration used below.}
+\label{fig:renyi}
+\end{figure}
+
+\subsection{Routing: Fano's Bound and Dedicated Subagents}
+\label{sec:spec-fano}
+
+\begin{proposition}[Routing error]
+\label{prop:fano}
+Let $T$ be the task type and $Z$ whatever the router observes. Any router
+$\hat T(Z)$ with error $\delta = \Pr(\hat T\neq T)$ satisfies
+$h(\delta) + \delta\log(K-1) \ge H(T\mid Z)$, with $h$ the binary entropy.
+In particular $\delta = 0$ is attainable if and only if $T$ is a function of
+$Z$.
+\end{proposition}
+
+\begin{proof}
+This is Fano's inequality~\cite{cover2006}. If $T = f(Z)$, the router
+$\hat T = f(Z)$ is exact; conversely $\delta = 0$ makes the left-hand side
+zero, hence $H(T\mid Z)=0$.
+\end{proof}
+
+The proposition separates two architectures that are often confused. A
+\emph{learned} router reading free text pays the bound whenever the request
+is ambiguous. A pipeline of \emph{dedicated subagents} does not route at all:
+the stage determines the task (the caption fetcher never receives a formula),
+so $H(T\mid Z)=0$ and $\delta=0$; the same holds for the formula dispatcher of
+Section~\ref{sec:formula-retrieval}, which decides from the glyphs of the
+query. Corollary~\ref{cor:delta-star} then applies with its most favourable
+value.
+
+\subsection{Swapping Specialists: an Average-Cost MDP}
+\label{sec:spec-mdp}
+
+Theorem~\ref{thm:renyi-gap} assumes that each specialist can use the whole
+budget, i.e.\ that specialists are \emph{swapped} in and out. Swapping costs
+time. Model it as a controlled queue in discrete slots of one service time:
+a request arrives with probability $p = 0.7$ per slot (type $k$ with
+probability $\pi_k$), each type has a queue capped at 6 (a refused request
+costs 50), loading a specialist takes $L$ slots during which nothing is
+served, waiting costs 1 per request per slot, and a wrong answer costs 20.
+The state is (resident model, remaining load slots, queue per type); the
+controls are ``serve the resident type'', ``idle'', or ``start loading
+specialist $j$''.
+
+\begin{proposition}[Optimal swapping]
+\label{prop:mdp}
+The MDP is finite and communicating, so its optimal average cost $g^\star$
+is the same from every state and is attained by a stationary deterministic
+policy; relative value iteration converges to it because idle states have
+self-transitions~\cite{puterman1994}.
+\end{proposition}
+
+\begin{proof}
+From any state, a policy that loads the specialist of a non-empty queue and
+serves it reaches the empty state with that specialist resident with positive
+probability, and from there any state is reachable by arrivals and swaps; a
+finite communicating MDP has a constant optimal gain attained by a stationary
+deterministic policy, and aperiodicity makes relative value iteration
+converge~\cite[Ch.~8--9]{puterman1994}.
+\end{proof}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\caption{Average cost per slot (lower is better) when specialists must be
+swapped, against the load time $L$ in service slots ($\alpha=0.3$,
+$\rho=0.5$). Monte Carlo over $2\times10^5$ slots per cell; the 95\,\%
+block-bootstrap intervals ($\ell=21$, $B=2000$) have half-widths of at most
+\mdpMaxHalfCI{} and are drawn in Fig.~\ref{fig:mdp}. The last row is the exact
+optimal gain from relative value iteration: the simulated optimal policy
+matches it everywhere.}
+\label{tab:mdp}
+\small
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Policy} & \mdpHeader \\
+\midrule
+\mdpRows
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.6\textwidth, height=5.2cm,
+    xmin=-0.3, xmax=8.3, ymin=0, ymax=48,
+    xlabel={load time $L$ of a specialist (service slots)},
+    ylabel={average cost per slot},
+    axis lines*=left, ymajorgrids, grid style={black!10},
+    legend cell align=left, legend style={font=\scriptsize, at={(1.03,1)}, anchor=north west},
+]
+\addplot[okGray, thick, mark=square*, error bars/.cd, y dir=both, y explicit] coordinates {\mdpCoordsMonolith};
+\addplot[okRed, thick, mark=*, error bars/.cd, y dir=both, y explicit] coordinates {\mdpCoordsFifo};
+\addplot[okGold, thick, mark=triangle*, error bars/.cd, y dir=both, y explicit] coordinates {\mdpCoordsThreshold};
+\addplot[okTeal, thick, mark=diamond*, error bars/.cd, y dir=both, y explicit] coordinates {\mdpCoordsExhaustive};
+\addplot[okBlue, thick, dashed, mark=o, error bars/.cd, y dir=both, y explicit] coordinates {\mdpCoordsOptimal};
+\legend{monolith, specialists FIFO, threshold, exhaustive, optimal (RVI)}
+\end{axis}
+\end{tikzpicture}
+\caption{Swapped specialists against the monolith (Table~\ref{tab:mdp}).
+With free swaps ($L=0$) specialists win on accuracy; as soon as a swap costs
+one service time, queueing dominates and only batching (exhaustive or
+optimal control) keeps the cost bounded --- still above the monolith.}
+\label{fig:mdp}
+\end{figure}
+
+Table~\ref{tab:mdp} gives the answer for swapping: specialists win only when
+loading is free ($L=0$, cost $4.57$ against $5.09$ for the monolith, from an
+error rate of \errSpec{} against \errMono); at $L\ge1$ the monolith is
+cheaper, first-come-first-served swapping is ruinous, exhaustive batching
+is within the confidence interval of the optimal policy, and a learned
+router misrouting 5\,\% of requests adds $0.40$ per slot at $L=0$. On the
+measuring host a 2.7--4.1\,GB model took 84--110\,s to start under memory
+pressure (router logs), several service times: \emph{swapping large
+specialists does not pay}. This is why the router of M10 never swaps --- it
+refuses a model that does not fit (HTTP 507) --- and why the team of M8--M9
+is made of components small enough to stay resident together.
+
+\subsection{Co-Resident Small Specialists: Latency and the \texorpdfstring{$c\mu$}{c-mu} Rule}
+\label{sec:spec-coresident}
+
+Keep the budget fixed and split it: specialists of sizes $s_k$ with
+$\sum_k s_k\le M$ all stay resident, so nothing is ever swapped. By (A3) a
+specialist serves in time $s_k/M$ of the monolith's. Requests arrive as a
+Poisson stream of rate $0.7$ per monolith service time, so the monolith runs
+at 70\,\% utilisation.
+
+\begin{proposition}[Waiting times]
+\label{prop:cobham}
+For a single server with Poisson arrivals and deterministic service $S_k$
+per class, the mean wait of class $k$ under non-preemptive static priorities
+is $W_k = W_0/\bigl((1-\sigma_{k-1})(1-\sigma_k)\bigr)$ with
+$W_0 = \sum_i \lambda_i \mathbb{E}[S_i^2]/2$ and $\sigma_k$ the load of the
+classes served before and including $k$~\cite{cobham1954}; with equal
+holding costs, serving the shortest service first (the $c\mu$ rule) minimises
+the mean holding cost among non-preemptive work-conserving
+policies~\cite{coxsmith1961}.
+\end{proposition}
+
+The sizes are a static control problem: we choose $(s_k)$ to minimise the
+expected cost (waiting plus wrong answers) under the $c\mu$ rule. With no
+specialist advantage beyond size ($\kappa=1$ below), the optimum is
+$s = (\coSizesOne)$\,GB, and the comparison at $\rho=0.5$ reads: mean
+sojourn \coMonoSojourn{} service units for the monolith against
+\coSpecSojourn{} for the specialists, error \coMonoErr{} against
+\coSpecErr, total cost \coMonoCost{} against \coSpecCost. A discrete-event
+simulation of $4\times10^5$ requests reproduces the closed forms within its
+block-bootstrap intervals (Table~\ref{tab:des}).
+
+\begin{table}[h]
+\centering
+\caption{Closed forms (Proposition~\ref{prop:cobham}) against a
+discrete-event simulation ($\kappa=1$, $\rho=0.5$; cost per request).}
+\label{tab:des}
+\begin{tabular}{lccc}
+\toprule
+\textbf{System} & \textbf{Exact} & \textbf{Simulated} & \textbf{95\,\% CI} \\
+\midrule
+\desRows
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two parameters decide the contest. Transfer $\rho$ favours the monolith: at
+$\kappa=1$ it becomes cheaper from $\rho=\coCross$ on. Specialisation
+$\kappa$ --- the factor by which a dedicated component's error scale $a_k$
+is smaller than a generalist's at equal size, $\varepsilon^{\mathrm{spec}}_k(s)
+= c_k + \kappa a_k s^{-\alpha}$ --- favours the team; with $\kappa \le 0.8$
+it wins at every $\rho$ (Fig.~\ref{fig:coresident}). $\kappa<1$ is not an
+assumption we need to argue in the abstract: Section~\ref{sec:multimodal}
+measured it. Formula retrieval by a zero-parameter normaliser, segmentation
+by closed-form geometry and name repair by a four-condition rule are
+components whose error at their own task is far below that of a generalist
+of any size that fits beside them.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.6\textwidth, height=5.0cm,
+    xmin=0, xmax=1, ymin=5, ymax=11.5,
+    xlabel={monolith transfer coefficient $\rho$},
+    ylabel={expected cost per request},
+    axis lines*=left, ymajorgrids, grid style={black!10},
+    legend cell align=left, legend style={font=\scriptsize, at={(1.03,1)}, anchor=north west},
+]
+\addplot[okGray, very thick, mark=square*] coordinates {\coMono};
+\addplot[okRed, thick, mark=*] coordinates {\coSpecOne};
+\addplot[okGold, thick, mark=triangle*] coordinates {\coSpecEight};
+\addplot[okTeal, thick, mark=diamond*] coordinates {\coSpecSix};
+\legend{monolith, specialists $\kappa{=}1$, specialists $\kappa{=}0.8$, specialists $\kappa{=}0.6$}
+\end{axis}
+\end{tikzpicture}
+\caption{Co-resident specialists against the monolith (exact costs). The
+specialists' advantage in latency is constant (they read fewer bytes per
+token); the monolith's advantage in accuracy grows with its transfer
+$\rho$. Without specialisation ($\kappa=1$) the curves cross at
+$\rho=\coCross$; a 20\,\% smaller error scale is enough to win everywhere.}
+\label{fig:coresident}
+\end{figure}
+
+\subsection{Observability}
+\label{sec:spec-observability}
+
+\begin{proposition}[Silent failures]
+\label{prop:silent}
+In a pipeline of $n$ stages with independent error rates $e_i$, where stage
+$i$ detects and reports a fraction $d_i$ of its own errors, the probability
+that the output is wrong and nothing was reported is
+$1-\prod_i\bigl(1-e_i(1-d_i)\bigr)$, which is non-increasing in every $d_i$
+and equals the full end-to-end error when $d_i=0$ for all $i$.
+\end{proposition}
+
+\begin{proof}
+An output is silently correct exactly when no stage commits an unreported
+error; by independence this has probability $\prod_i(1-e_i(1-d_i))$, and
+each factor is non-decreasing in $d_i$.
+\end{proof}
+
+A single model exposes no stage, so all its $d_i$ are zero by construction.
+The team reports its own degradations, and this paper's measurements show it
+doing so: the router refused a model under memory pressure; the video
+pipeline wrote that it had run without a language model; the course
+generator printed ``partially degraded'' with the missing source named;
+the name repair listed every rule it applied.
+
+\subsection{What the Analysis Shows, and What It Does Not}
+
+\begin{itemize}
+\item \emph{Shown:} under a binding residency budget, sharing capacity costs
+a monolith an error gap governed by the R\'enyi entropy of the task mixture
+(Theorem~\ref{thm:renyi-gap}); dedicated subagents need no learned router
+(Proposition~\ref{prop:fano}); co-resident small specialists cut latency by
+the ratio of bytes read per token (5.4$\times$ here) and win outright once
+they are even modestly specialised.
+\item \emph{Shown against the thesis:} swapping large specialists does not
+pay on this host unless loads are nearly free (Table~\ref{tab:mdp}), and a
+monolith with strong transfer ($\rho\ge\coCross$) beats unspecialised
+co-resident specialists.
+\item \emph{Not shown:} the error laws are calibrated, not fitted to our own
+models --- fitting $a_k,\alpha$ on the router's models per task is the next
+measurement; and the monolith in this analysis is the best one that
+\emph{fits the same memory}, not a hosted frontier model, which is outside
+the privacy envelope of this system by design.
+\end{itemize}
+
+\begin{remark}[Calibration of every constant]
+\label{rem:calibration}
+$M = 3.21$\,GB: router budget measured on the host (2026-12-09). $K=3$ task
+types with $\pi = (0.5, 0.3, 0.2)$ (topic labelling, equation work,
+synthesis), $a = (0.35, 0.55, 0.45)$ and $c = (0.02, 0.03, 0.02)$: chosen
+so that a 3\,GB model errs on 27--42\,\% of requests --- a plausible
+range for a 3B local model, \emph{not} a measurement of ours; the conclusions are
+stated as functions of $\rho$, $\kappa$ and $L$ precisely because these
+three are not pinned by our data. $\alpha\in[0.076,0.3]$: bracket of
+published exponents~\cite{kaplan2020scaling,hoffmann2022chinchilla}.
+$p=0.7$: a busy but stable host. Costs: waiting 1 per request per slot, a
+wrong answer 20 slots, a refused request 50. Load times: logged cold starts
+of the router's 2.7--4.1\,GB models (84 and 110\,s under memory
+pressure). All runs are seeded;
+\texttt{papers/code/specialists\_sim.py} regenerates every number in this section.
+\end{remark}

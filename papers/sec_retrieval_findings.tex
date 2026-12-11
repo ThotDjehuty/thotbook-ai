@@ -1,0 +1,51 @@
+% Findings of the retrieval benchmark (numbers: gen_retrieval.tex)
+
+\paragraph{Findings.} Words are easy and formulas are not.
+\begin{enumerate}
+\item On word queries every reasonable method finds the right document
+first or almost first: MRR \rbBmText{} for BM25, \rbDenseText{} for the
+137M-parameter dense embedder, \rbMnineText{} for the concept space, and
+\rbRrfText{} for their reciprocal-rank fusion.
+\item On formula queries every generic method fails: MRR \rbBmMath{}
+(BM25), \rbDenseMath{} (dense), \rbRrfMath{} (fusion), and \rbMnineMath{}
+for the concept space, the lowest of all. A formula typed in Unicode
+($\gamma^\mu$, $\hbar$, $\int$) does not meet the same formula written in
+\LaTeX{} (\verb|\gamma^\mu|, \verb|\hbar|, \verb|\int|) or extracted from a
+PDF, and neither the term statistics nor a sentence embedder was built to
+bridge that gap.
+\item A zero-parameter \emph{formula specialist} --- BM25 after mapping
+every glyph to its \LaTeX{} name on both sides --- raises formula MRR to
+\rbFormulaMath. Behind a deterministic dispatcher that sends a query
+containing mathematical glyphs to it (fused with the dense embedder) and
+every other query to the BM25 + dense fusion, the \emph{routed specialists}
+reach MRR \rbRoutedAll{} overall, the best of the ten methods on every
+aggregate metric (Table~\ref{tab:retrieval}).
+\end{enumerate}
+
+Paired bootstrap differences in MRR (routed minus baseline, 95\,\% intervals)
+make the strength of these statements explicit. Against the concept space:
+\rbDiffRoutedMnine{} overall and \rbDiffRoutedMnineMath{} on formulas, both
+excluding zero. Against BM25: \rbDiffRoutedBm. Against the BM25 + dense
+fusion, the best generic method, the difference \rbDiffRoutedRrf{} is
+\emph{not} significant at 24 queries; on the 12 formula queries alone it is
+\rbDiffRoutedRrfMath{}, still not significant. The concept space, finally,
+is significantly below the fusion (\rbDiffRrf): M9 is a learning and
+summarisation layer, and as a first-stage retriever it should be fused with
+a lexical index rather than used alone.
+
+The dispatcher routes without error by construction --- the task type is a
+function of the query (Proposition~\ref{prop:fano}) --- and the specialist
+has no parameters to train. This is the pattern Section~\ref{sec:specialists}
+analyses in general: a generic component is good everywhere and excellent
+nowhere, and a small dedicated one placed where the generic one fails is
+both cheap and decisive.
+
+\paragraph{Reproducibility.} A complete rerun two hours later, with fresh
+embeddings, reproduced every method except M9 to the last digit: BM25,
+TF-IDF, title overlap, the dense embedder, both fusions without M9, the
+formula specialist and the routed specialists. M9 is a live index whose agent
+learns new and changed files every few minutes --- including, here, the
+sections of this paper --- and its MRR moved from \rbMnineAll{} to 0.531
+(formulas from \rbMnineMath{} to 0.167) as the index grew by one document,
+within the intervals of Table~\ref{tab:retrieval} and without changing any
+conclusion. The script records the index state each run measured.

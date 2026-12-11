@@ -12,8 +12,9 @@
 //! 3. **The `timedtext` endpoint** directly over HTTP, as a last resort for a
 //!    machine without `yt-dlp`.
 //!
-//! Nothing here downloads audio or video: only captions and the few metadata
-//! fields the course header needs. A video with captions disabled fails with
+//! Nothing here downloads audio or video: only captions and the metadata the
+//! course header and [`crate::names`] need (title, channel, audio language,
+//! tags, hashtags, chapters). A video with captions disabled fails with
 //! [`VideoError::NoTranscript`] and the caller is told to supply `--transcript`
 //! (from Whisper, say) rather than being handed an empty analysis.
 
@@ -108,7 +109,7 @@ pub fn fetch(url_or_id: &str, config: &FetchConfig) -> Result<Transcript> {
         // increasingly answers empty.
         match fetch_innertube(&id, config) {
             Ok(t) => return Ok(t),
-            Err(e) => last = e.to_string(),
+            Err(e) => last = format!("{last}; {e}"),
         }
         match fetch_timedtext(&id, config) {
             Ok(t) => return Ok(t),
@@ -134,31 +135,240 @@ fn which(bin: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// `yt-dlp --skip-download --write-auto-sub --sub-format json3` into a temp dir.
-fn fetch_yt_dlp(id: &str, config: &FetchConfig) -> Result<Transcript> {
-    let dir = std::env::temp_dir().join(format!("llm-video-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).map_err(|e| VideoError::Io {
-        path: dir.clone(),
-        source: e,
-    })?;
-    let langs = if config.languages.is_empty() {
-        "en".to_string()
-    } else {
-        config.languages.join(",")
-    };
+/// One `yt-dlp` request: which caption tracks to ask for.
+#[derive(Debug, Clone, PartialEq)]
+struct SubRequest {
+    langs: String,
+    auto: bool,
+}
 
-    let out = Command::new("yt-dlp")
+/// What `yt-dlp` said about the video, even when the subtitles failed.
+#[derive(Debug, Default)]
+struct YtMeta {
+    title: String,
+    channel: String,
+    language: String,
+    chapters: Vec<crate::transcript::Chapter>,
+    /// Tags, then the description's hashtags.
+    keywords: Vec<String>,
+}
+
+impl YtMeta {
+    /// From the `--write-info-json` file.
+    fn from_info(v: &serde_json::Value) -> Self {
+        let s = |k: &str| {
+            v.get(k)
+                .and_then(|x| x.as_str())
+                .unwrap_or_default()
+                .to_string()
+        };
+        let channel = match s("channel") {
+            c if c.is_empty() => s("uploader"),
+            c => c,
+        };
+        let mut keywords: Vec<String> = v
+            .get("tags")
+            .and_then(|t| t.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        keywords.extend(
+            s("description")
+                .split_whitespace()
+                .filter_map(|w| w.strip_prefix('#'))
+                .map(|w| {
+                    w.trim_end_matches(|c: char| !c.is_alphanumeric())
+                        .to_string()
+                })
+                .filter(|w| !w.is_empty()),
+        );
+        let chapters = v
+            .get("chapters")
+            .and_then(|c| c.as_array())
+            .map(|a| {
+                a.iter()
+                    .map(|c| crate::transcript::Chapter {
+                        start: c.get("start_time").and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                        end: c.get("end_time").and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                        title: c
+                            .get("title")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or_default()
+                            .to_string(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self {
+            title: s("title"),
+            channel,
+            language: s("language"),
+            chapters,
+            keywords,
+        }
+    }
+}
+
+/// Primary subtag of a language tag: `en-US` → `en`, `fr-FR-orig` → `fr`.
+/// `None` for yt-dlp's `NA` and anything that is not a language.
+fn primary_subtag(tag: &str) -> Option<String> {
+    let p = tag.trim().split(['-', '_']).next()?.to_ascii_lowercase();
+    let ok = (2..=3).contains(&p.len()) && p.chars().all(|c| c.is_ascii_alphabetic());
+    (ok && p != "na").then_some(p)
+}
+
+/// yt-dlp regex for the speech-recognition track of these languages in their
+/// own audio: `en-orig`, `fr-FR-orig`, …
+fn orig_pattern(langs: &[String]) -> String {
+    format!("({})(-[A-Za-z]+)?-orig", langs.join("|"))
+}
+
+/// The order in which caption tracks are requested.
+///
+/// YouTube answers `429 Too Many Requests` to machine-translated caption
+/// tracks far more readily than to original ones, and a single 429 aborts a
+/// multi-language `yt-dlp` call. Videos with AI-dubbed audio also carry one
+/// `<lang>-orig` recognition track per dub, so "any `-orig`" is not "the
+/// original". Hence: human subtitles in the wanted languages (never
+/// translated), then the recognition track of the video's own audio language
+/// (`audio`, read from the first call's metadata), then those of the wanted
+/// languages, and only then the request that may hit a translated track.
+fn sub_requests(wanted: &[String], audio: Option<&str>) -> Vec<SubRequest> {
+    let mut reqs = vec![SubRequest {
+        langs: wanted.join(","),
+        auto: false,
+    }];
+    if let Some(a) = audio {
+        reqs.push(SubRequest {
+            langs: orig_pattern(&[a.to_string()]),
+            auto: true,
+        });
+    }
+    reqs.push(SubRequest {
+        langs: orig_pattern(wanted),
+        auto: true,
+    });
+    reqs.push(SubRequest {
+        langs: wanted.join(","),
+        auto: true,
+    });
+    reqs.dedup();
+    reqs
+}
+
+/// Among the subtitle files one call wrote, the one in the most preferred
+/// language (`prefs` in order), original tracks before translations.
+fn pick_sub(files: &[std::path::PathBuf], prefs: &[String]) -> Option<std::path::PathBuf> {
+    files
+        .iter()
+        .min_by_key(|p| {
+            // `sub.fr-FR-orig.json3` → "fr-FR-orig"
+            let tag = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.rsplit('.').next())
+                .unwrap_or_default();
+            let rank = primary_subtag(tag)
+                .and_then(|l| prefs.iter().position(|w| *w == l))
+                .unwrap_or(usize::MAX);
+            (rank, !tag.ends_with("-orig"))
+        })
+        .cloned()
+}
+
+/// `yt-dlp --skip-download --write-sub [--write-auto-sub] --sub-format json3`,
+/// trying the tracks of [`sub_requests`] in turn.
+fn fetch_yt_dlp(id: &str, config: &FetchConfig) -> Result<Transcript> {
+    let wanted: Vec<String> = if config.languages.is_empty() {
+        vec!["en".into()]
+    } else {
+        config.languages.clone()
+    };
+    let mut errors = Vec::new();
+    let mut audio: Option<String> = None;
+    let mut step = 0;
+    while let Some(req) = sub_requests(&wanted, audio.as_deref()).get(step).cloned() {
+        let mut prefs: Vec<String> = audio.iter().cloned().collect();
+        prefs.extend(
+            wanted
+                .iter()
+                .filter(|w| Some(*w) != audio.as_ref())
+                .cloned(),
+        );
+        let (meta, result) = fetch_yt_dlp_once(id, &req, &prefs);
+        // Only the first call may set it: the request list must not shift
+        // under the index.
+        if step == 0 {
+            audio = meta.and_then(|m| primary_subtag(&m.language));
+        }
+        step += 1;
+        match result {
+            Ok(t) => return Ok(t),
+            Err(e) => errors.push(format!(
+                "yt-dlp [{}{}]: {e}",
+                req.langs,
+                if req.auto { ", auto" } else { "" }
+            )),
+        }
+    }
+    Err(VideoError::NoTranscript {
+        video_id: id.to_string(),
+        reason: errors.join("; "),
+    })
+}
+
+fn fetch_yt_dlp_once(
+    id: &str,
+    req: &SubRequest,
+    prefs: &[String],
+) -> (Option<YtMeta>, Result<Transcript>) {
+    let dir = std::env::temp_dir().join(format!("llm-video-{}", uuid::Uuid::new_v4()));
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        let err = VideoError::Io {
+            path: dir.clone(),
+            source: e,
+        };
+        return (None, Err(err));
+    }
+    let result = run_yt_dlp(id, req, prefs, &dir);
+    let meta = std::fs::read_to_string(dir.join("sub.info.json"))
+        .ok()
+        .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
+        .map(|v| YtMeta::from_info(&v));
+    std::fs::remove_dir_all(&dir).ok();
+    let result = result.map(|mut t| {
+        if let Some(m) = &meta {
+            t.title = m.title.clone();
+            t.channel = m.channel.clone();
+            t.chapters = m.chapters.clone();
+            t.keywords = m.keywords.clone();
+        }
+        t
+    });
+    (meta, result)
+}
+
+fn run_yt_dlp(id: &str, req: &SubRequest, prefs: &[String], dir: &Path) -> Result<Transcript> {
+    let mut cmd = Command::new("yt-dlp");
+    // Recent yt-dlp only enables deno for YouTube's JS challenges; without a
+    // runtime some formats and tracks are missing.
+    if !which("deno") && which("node") {
+        cmd.args(["--js-runtimes", "node"]);
+    }
+    cmd.args(["--skip-download", "--write-sub"]);
+    if req.auto {
+        cmd.arg("--write-auto-sub");
+    }
+    let out = cmd
         .args([
-            "--skip-download",
-            "--write-sub",
-            "--write-auto-sub",
             "--sub-langs",
-            &langs,
+            &req.langs,
             "--sub-format",
             "json3",
-            "--print-to-file",
-            "%(title)s\n%(channel)s\n%(duration)s",
-            &dir.join("meta.txt").to_string_lossy(),
+            "--write-info-json",
             "-o",
             &dir.join("sub").to_string_lossy(),
             &watch_url(id, None),
@@ -171,36 +381,40 @@ fn fetch_yt_dlp(id: &str, config: &FetchConfig) -> Result<Transcript> {
 
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        std::fs::remove_dir_all(&dir).ok();
         return Err(VideoError::Http {
             what: "yt-dlp".into(),
             reason: err.lines().last().unwrap_or("failed").to_string(),
         });
     }
 
-    let sub = std::fs::read_dir(&dir)
-        .ok()
-        .and_then(|rd| {
-            rd.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| {
-                p.extension().and_then(|e| e.to_str()) == Some("json3")
-                    || p.extension().and_then(|e| e.to_str()) == Some("vtt")
-            })
+    let files: Vec<_> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| {
+                    matches!(
+                        p.extension().and_then(|e| e.to_str()),
+                        Some("json3") | Some("vtt")
+                    )
+                })
+                .collect()
         })
-        .ok_or_else(|| VideoError::NoTranscript {
-            video_id: id.to_string(),
-            reason: "yt-dlp wrote no subtitle file (captions disabled?)".into(),
-        })?;
+        .unwrap_or_default();
+    let sub = pick_sub(&files, prefs).ok_or_else(|| VideoError::NoTranscript {
+        video_id: id.to_string(),
+        reason: "yt-dlp wrote no subtitle file (captions disabled?)".into(),
+    })?;
 
     let mut transcript = load_file(&sub)?;
     transcript.video_id = id.to_string();
-
-    if let Ok(meta) = std::fs::read_to_string(dir.join("meta.txt")) {
-        let mut lines = meta.lines();
-        transcript.title = lines.next().unwrap_or_default().to_string();
-        transcript.channel = lines.next().unwrap_or_default().to_string();
+    if let Some(lang) = sub
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.rsplit('.').next())
+        .and_then(primary_subtag)
+    {
+        transcript.language = lang;
     }
-
-    std::fs::remove_dir_all(&dir).ok();
     Ok(transcript)
 }
 
@@ -578,6 +792,65 @@ mod tests {
         ] {
             assert_eq!(video_id(url).unwrap(), id, "failed on {url}");
         }
+    }
+
+    #[test]
+    fn original_track_is_asked_before_translations() {
+        let wanted = vec!["fr".to_string(), "en".to_string()];
+        let reqs = sub_requests(&wanted, None);
+        assert_eq!(
+            reqs[0],
+            SubRequest {
+                langs: "fr,en".into(),
+                auto: false
+            }
+        );
+        assert_eq!(reqs[1].langs, "(fr|en)(-[A-Za-z]+)?-orig");
+        assert!(reqs[2].auto && reqs[2].langs == "fr,en");
+
+        // Once the audio language is known its own track comes first.
+        let reqs = sub_requests(&wanted, Some("en"));
+        assert_eq!(reqs[1].langs, "(en)(-[A-Za-z]+)?-orig");
+        assert_eq!(reqs.len(), 4);
+        // ...and is not asked twice when it is the only wanted language.
+        assert_eq!(sub_requests(&["en".into()], Some("en")).len(), 3);
+    }
+
+    #[test]
+    fn dubbed_videos_pick_the_audio_language() {
+        let files: Vec<std::path::PathBuf> = [
+            "sub.ar-orig.json3",
+            "sub.fr-FR-orig.json3",
+            "sub.en-orig.json3",
+        ]
+        .iter()
+        .map(|f| std::path::PathBuf::from(f))
+        .collect();
+        let prefs = vec!["en".to_string(), "fr".to_string()];
+        assert_eq!(
+            pick_sub(&files, &prefs).unwrap(),
+            std::path::PathBuf::from("sub.en-orig.json3")
+        );
+        assert_eq!(primary_subtag("en-US").as_deref(), Some("en"));
+        assert_eq!(primary_subtag("fr-FR-orig").as_deref(), Some("fr"));
+        assert_eq!(primary_subtag("NA"), None);
+    }
+
+    #[test]
+    fn info_json_gives_chapters_and_keywords() {
+        let v: serde_json::Value = serde_json::from_str(
+            r##"{"title":"T","channel":"","uploader":"U","language":"en-US",
+                "tags":["niels bohr"],
+                "description":"10 quotes\n\n#physics #dirac.",
+                "chapters":[{"start_time":0.0,"end_time":13.0,"title":"Intro"}]}"##,
+        )
+        .unwrap();
+        let m = YtMeta::from_info(&v);
+        assert_eq!(m.channel, "U");
+        assert_eq!(m.keywords, vec!["niels bohr", "physics", "dirac"]);
+        assert_eq!(m.chapters.len(), 1);
+        assert_eq!(m.chapters[0].end, 13.0);
+        assert_eq!(primary_subtag(&m.language).as_deref(), Some("en"));
     }
 
     #[test]

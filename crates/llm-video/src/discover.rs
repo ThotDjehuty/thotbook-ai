@@ -1052,6 +1052,8 @@ mod tests {
             background_share: 0.1,
             embedder: "hash".into(),
             llm_used: false,
+            chapters: Vec::new(),
+            name_repairs: Vec::new(),
             trajectory: None,
             boundary_agreement: None,
         }
@@ -1238,6 +1240,7 @@ mod tests {
                 channel: String::new(),
                 language: "fr".into(),
                 cues,
+                ..Default::default()
             }
         };
 
@@ -1350,6 +1353,8 @@ mod tests {
             background_share: 0.05,
             embedder: "hash".into(),
             llm_used: false,
+            chapters: Vec::new(),
+            name_repairs: Vec::new(),
             trajectory: None,
             boundary_agreement: None,
         };
@@ -1391,6 +1396,8 @@ mod tests {
             background_share: 0.05,
             embedder: "hash".into(),
             llm_used: false,
+            chapters: Vec::new(),
+            name_repairs: Vec::new(),
             trajectory: None,
             boundary_agreement: None,
         };

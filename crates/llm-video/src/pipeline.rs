@@ -115,6 +115,14 @@ pub struct VideoAnalysis {
     /// lexical, not semantic, and the UI must be able to say so.
     pub embedder: String,
     pub llm_used: bool,
+    /// The chapters published with the video — an editorial segmentation to
+    /// hold the Fisher–Rao one against.
+    #[serde(default)]
+    pub chapters: Vec<crate::transcript::Chapter>,
+    /// Proper nouns the captions misheard and that were set right from the
+    /// video's own metadata before anything else ran.
+    #[serde(default)]
+    pub name_repairs: Vec<crate::names::NameRepair>,
 }
 
 impl VideoAnalysis {
@@ -158,14 +166,17 @@ pub fn analyse_url(
     fetch_config: &FetchConfig,
     config: &AnalysisConfig,
 ) -> Result<VideoAnalysis> {
-    let transcript = fetch::fetch(url_or_id, fetch_config)?;
+    let mut transcript = fetch::fetch(url_or_id, fetch_config)?;
+    let repairs = crate::names::repair(&mut transcript);
     let (mut embedder, name) = embed::from_env_with_fallback();
     let llm = if config.use_llm {
         LlmClient::from_env()
     } else {
         LlmClient::disabled()
     };
-    analyse(&transcript, embedder.as_mut(), name, &llm, config)
+    let mut analysis = analyse(&transcript, embedder.as_mut(), name, &llm, config)?;
+    analysis.name_repairs = repairs;
+    Ok(analysis)
 }
 
 /// Analyse an already-fetched transcript.
@@ -251,13 +262,25 @@ pub fn analyse(
         cluster_texts[top].push(' ');
     }
 
-    let topic_list = topics::label_topics(
+    let mut topic_list = topics::label_topics(
         llm,
         &cluster_texts,
         &shares,
         &segments,
         &transcript.language,
     );
+    // A video with a single segment would send every topic to its start: the
+    // window that leans most on a topic is the sharper entry point.
+    for t in topic_list.iter_mut() {
+        let best = windows
+            .iter()
+            .zip(points.iter())
+            .filter(|(_, p)| t.id < p.len())
+            .max_by(|a, b| a.1[t.id].total_cmp(&b.1[t.id]));
+        if let Some((w, _)) = best {
+            t.best_entry = Some(fetch::watch_url(&transcript.video_id, Some(w.start)));
+        }
+    }
 
     let mut references = topics::extract_references(&transcript.cues);
     references.extend(topics::enrich_references(
@@ -295,6 +318,8 @@ pub fn analyse(
         signature,
         embedder: embedder_name.to_string(),
         llm_used: llm.enabled,
+        chapters: transcript.chapters.clone(),
+        name_repairs: Vec::new(),
     })
 }
 

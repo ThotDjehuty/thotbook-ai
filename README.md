@@ -132,7 +132,7 @@ cargo run --release -p llm-tokenize -- tokenize \
   --lakehouse data/lakehouse \
   --table datasets.sessions
 
-# 4. Serve the private model (OpenAI-compatible, http://127.0.0.1:8100)
+# 4. Serve the private model (OpenAI-compatible, http://localhost:8100)
 cargo run --release -p llm-serve -- --model-dir data/models/qwen3-8b
 ```
 
@@ -166,7 +166,7 @@ greedy / temperature / top-p sampler, wrapped in an axum HTTP server.
 | `POST /v1/chat/completions` | OpenAI-compatible chat completion |
 
 ```sh
-curl http://127.0.0.1:8100/v1/chat/completions \
+curl http://localhost:8100/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"model":"Qwen/Qwen3-8B","messages":[{"role":"user","content":"Explain a Hawkes process."}],"temperature":0.7}'
 ```
@@ -179,7 +179,7 @@ overridden by CLI flags:
 | `LLM_SERVE_MODEL_ID` | `Qwen/Qwen3-8B` | HF model id (shown in `/v1/models`) |
 | `LLM_SERVE_MODEL_DIR` | `data/models/qwen3-8b` | dir with `config.json` + `*.safetensors` |
 | `LLM_SERVE_TOKENIZER_PATH` | `data/tokenizers/qwen3-tokenizer.json` | tokenizer file |
-| `LLM_SERVE_HOST` | `127.0.0.1` | bind interface |
+| `LLM_SERVE_HOST` | loopback only | bind interface |
 | `LLM_SERVE_PORT` | `8100` | bind port |
 | `LLM_SERVE_MAX_TOKENS` | `512` | default generation length |
 | `LLM_SERVE_TEMPERATURE` | `0.7` | sampling temperature (0 = greedy) |
@@ -201,7 +201,7 @@ local server:
 from thotbook_ai import ChatClient, CorpusClient, load_tokenizer, tokenize_doc, redact_secrets
 
 # Local open-source chat — no API key, no billing, free by design.
-with ChatClient() as assistant:            # http://127.0.0.1:8100/v1, Qwen/Qwen3-8B
+with ChatClient() as assistant:            # http://localhost:8100/v1, Qwen/Qwen3-8B
     if assistant.is_online():
         reply = assistant.ask("Give one line of Kähler geometry intuition.")
         print(reply.text)
@@ -231,7 +231,7 @@ make router-install      # always-on router (launchd) + the opencode agent
 opencode run --agent thotbook-ai "…"     # or Tab to the agent in the TUI
 ```
 
-`thotbook-router` serves `http://127.0.0.1:8190/v1`. With `model:
+`thotbook-router` serves `http://localhost:8190/v1`. With `model:
 "thotbook-ai"` it chooses, per request, among the **free, local** models the
 host can hold **now**:
 
@@ -261,8 +261,47 @@ host can hold **now**:
   models. Streaming answers send headers at once and keep-alive comments while
   a CPU model reads a long prompt, so clients do not time out.
 
+* **Memory pressure beats arithmetic.** When the kernel reports pressure, or
+  the host swaps in more than 2 000 pages/s, the plan freezes to what is
+  already resident; above 10 000 pages/s idle models are unloaded. A model
+  that fits on paper but is paged in from swap does not fit.
+
 `GET /v1/router/status` shows the plan; `make opencode-agent` (re)writes the
 opencode provider `thotbook` and installs the agent.
+
+**The host matters.** The development laptop once
+evaluated a 10.8k-token agent prompt at 3.4 tok/s — nearly an hour before the
+first token — because a file-synchronisation client stuck in a retry loop held
+the CPU at 52 % of nominal speed; stopping it restored full speed within
+seconds. CPU-only throughput claims need an uncontended host, so heavy
+services now run on a dedicated cloud VM.
+
+## The learnt corpus (M9)
+
+`thotbook-know` (crate `llm-knowledge`) learns a research corpus — PDFs,
+LaTeX, Markdown, notebooks — into a concept space any model can be questioned
+about: ~1 100-byte chunks, sublinear tf-idf over unigrams and bigrams, a
+randomised SVD with k = 128 axes, summaries that minimise reconstruction loss,
+and document links weighted by persistent homology (optimiz-rs).
+
+```sh
+make know-backfill                      # learn everything, then fit
+make know-ingest FILE=path/to/paper.pdf # fold one file in
+make know-ask Q='what is hep-th/9902115 about?'
+target/release/thotbook-know stats      # counts and model facts
+```
+
+Every document is **public** (an arXiv paper, open-source docs, or declared
+public), **private** (the default) or **restricted**. Anything that leaves the
+machine — MCP tool results, a hosted model — sees public documents only, and
+cannot tell that anything else exists: results are over-fetched, filtered and
+then truncated, ranks replace scores, a hidden document answers like a missing
+one, and remote queries are rate-limited and logged. Shared training shards
+hold public documents only; `--space DIR` learns one researcher's corpus alone.
+On the author's laptop the deployed corpus has 1 380 registered documents,
+1 317 learnt (136 public, 806 private, 375 restricted), 27 765 chunks and a
+34 000-term vocabulary. Details: `crates/llm-knowledge/README.md`,
+`docs/source/knowledge.rst`.
 
 ## A free Copilot, built by us
 
@@ -371,6 +410,37 @@ runs the full chain with none of the three.
 says* visibly apart. Every claim in a generated course carries the timecode it
 came from.
 
+**Captions and names.** Only captions and metadata are fetched, never audio or
+video. Tracks are asked for in a fixed order — human subtitles, then the
+speech-recognition track of the video's own audio language (read from its
+metadata), then those of the wanted languages, translations last — because a
+dubbed video carries one "original" track per dub and translated tracks are
+the ones that get rate-limited. Proper nouns the recogniser misheard are set
+right from the video's title, tags and chapter titles (`names.rs`), and only
+under four conditions at once, since a wrong correction is worse than a
+misspelling.
+
+**On a real video.** The analysis of *Paul Dirac: 10 Times his fellow
+Physicists gave their thoughts of the Man* (YouTube `swgDMpRgvkI`, 5 min 43 s)
+is the starting point of the article
+[*Paul Dirac, or the Art of Taking Square Roots*](https://hfthot-lab.eu/blog/paul-dirac-square-roots.html)
+(9 December 2026). From the run's own artifacts: 17 windows of 30 s, three
+topics holding 31.8 / 20.1 / 18.9 % of the speech (29.1 % resembles none), 10
+name-repair rules correcting 25 tokens (*Drack*, *Durac*, *Draq*, *Derak* →
+Dirac; *Fineman* → Feynman; …), a concept graph of 58 nodes and 348 links, and
+a semantic speed whose three largest steps fall on three of the ten published
+chapter boundaries. The boundary detector cut nothing on so short a video, so
+the course is a single chapter, and with no language model reachable it marks
+itself unpublishable — the article uses the measurements, not generated prose.
+Paper §5 and `papers/thotbook_ai_arxiv.pdf` give the full table. To redo it
+(needs `yt-dlp` and a local embedding server such as Ollama's
+`nomic-embed-text`):
+
+```sh
+cargo run --release -p llm-cli -- video analyse swgDMpRgvkI --out output/video --window 30
+cargo run --release -p llm-cli -- video course  swgDMpRgvkI --out output/video --no-llm --no-mcp --graph
+```
+
 ## The runnable guide
 
 `notebooks/08_thotbook_ai_guide.ipynb` is the single executable reference:
@@ -394,6 +464,10 @@ the paper), `BLOCKED` (needs weights, a labelled set, or the second node) or
 `ABSENT` (the paper describes machinery this tree does not contain). The
 command exits non-zero if anything is `FAIL` or `ABSENT`, so CI can gate on
 it. Run it before citing a number from `papers/thotbook_ai_arxiv.pdf`.
+
+**Hardware.** Every measurement in the paper was taken on one laptop: a
+6-core / 12-thread Intel Core i9-8950HK, 32 GB of RAM, no GPU, macOS. The
+two-node campaign adds a 4-core cloud VM.
 
 ## Documentation
 

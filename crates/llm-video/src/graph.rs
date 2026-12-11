@@ -1009,6 +1009,8 @@ mod tests {
             signature: vec![0.47, 0.47, 0.06],
             embedder: "hash".into(),
             llm_used: false,
+            chapters: Vec::new(),
+            name_repairs: Vec::new(),
             trajectory: None,
             boundary_agreement: None,
         }

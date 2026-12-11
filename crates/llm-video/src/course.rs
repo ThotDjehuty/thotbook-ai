@@ -2347,6 +2347,7 @@ mod tests {
             channel: "Chaîne".into(),
             language: "fr".into(),
             cues,
+            ..Default::default()
         }
     }
 

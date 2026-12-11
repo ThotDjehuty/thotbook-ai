@@ -493,6 +493,8 @@ know-train:
 ## current binary; that ONE launcher needs Full Disk Access, once.
 KNOW_AGENT_BIN := $(HOME)/.thotcloud/bin/thotbook-know
 KNOW_LAUNCHER  := $(HOME)/.thotcloud/bin/thotbook-agent
+# Seconds between agent runs; each run re-analyses the whole corpus (~40 CPU-s).
+KNOW_INTERVAL  ?= 1800
 know-agent-install: know-build
 	@mkdir -p $(dir $(KNOW_AGENT)) $(KNOW_DIR) $(dir $(KNOW_AGENT_BIN))
 	@cp $(KNOW_BIN) $(KNOW_AGENT_BIN).new && chmod 755 $(KNOW_AGENT_BIN).new && mv $(KNOW_AGENT_BIN).new $(KNOW_AGENT_BIN)
@@ -505,14 +507,14 @@ know-agent-install: know-build
 	 '<key>ProgramArguments</key><array><string>$(KNOW_LAUNCHER)</string><string>--workspace</string><string>$(WORKSPACE)</string><string>watch</string><string>--once</string><string>--sync-wiki-from</string><string>$(WIKI_CONTAINER)</string><string>--reindex-thotfs</string><string>$(THOTFS_CONTAINER)</string><string>--mirror</string><string>$(CURDIR)/papers=$(PAPERS_MIRROR)</string></array>' \
 	 '<key>WorkingDirectory</key><string>$(KNOW_DIR)</string>' \
 	 '<key>EnvironmentVariables</key><dict><key>PATH</key><string>$(HOME)/.docker/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string><key>THOTBOOK_KNOWLEDGE_DIR</key><string>$(KNOW_DIR)</string></dict>' \
-	 '<key>StartInterval</key><integer>300</integer>' \
+	 '<key>StartInterval</key><integer>$(KNOW_INTERVAL)</integer>' \
 	 '<key>RunAtLoad</key><true/>' \
 	 '<key>Nice</key><integer>10</integer>' \
 	 '<key>StandardOutPath</key><string>$(KNOW_DIR)/agent.log</string>' \
 	 '<key>StandardErrorPath</key><string>$(KNOW_DIR)/agent.log</string>' \
 	 '</dict></plist>' > $(KNOW_AGENT)
 	@launchctl bootout gui/$$(id -u) $(KNOW_AGENT) 2>/dev/null || true
-	@launchctl bootstrap gui/$$(id -u) $(KNOW_AGENT) && echo "installed $(KNOW_AGENT) (every 5 min)"
+	@launchctl bootstrap gui/$$(id -u) $(KNOW_AGENT) && echo "installed $(KNOW_AGENT) (every $(KNOW_INTERVAL) s)"
 	@echo "One-time: give Full Disk Access to $(KNOW_LAUNCHER) (System Settings > Privacy & Security > Full Disk Access); later updates of thotbook-know keep it."
 
 ## Remove the launchd agent

@@ -545,6 +545,7 @@ mod tests {
             channel: "Chaîne".into(),
             language: "fr".into(),
             cues,
+            ..Default::default()
         };
         let mut e = HashEmbedder::new(512);
         analyse(

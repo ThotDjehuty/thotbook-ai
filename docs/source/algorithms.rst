@@ -8,18 +8,6 @@ library and a high-performance data lakehouse via `Polarway`.
 This section details the core algorithms, their mathematical foundations,
 and how they enable GPU-free training of billion-parameter language models.
 
-.. toctree::
-   :maxdepth: 2
-   :caption: Algorithm Modules
-
-   algorithms/training
-   algorithms/inference
-   algorithms/embeddings
-   algorithms/rag
-   algorithms/orchestration
-   algorithms/variational_calculus
-   algorithms/membership_inference
-
 Design Philosophy
 -----------------
 
@@ -73,16 +61,15 @@ optimization:
 
 **BSDE / Mean-Field Games** (``optimiz_rs::bsde``, ``optimiz_rs::mfg``)
    The learning-rate schedule and the ``llm-auto`` self-training loop are
-   both functional-minimisation problems in disguise — see
-   :doc:`algorithms/variational_calculus` for the exact correspondence
-   between the Crank–Nicolson :math:`\theta`-scheme / Fokker–Planck–HJB
-   sweep and the discrete training dynamics.
+   both functional-minimisation problems in disguise: the Crank–Nicolson
+   :math:`\theta`-scheme / Fokker–Planck–HJB sweep corresponds to the discrete
+   training dynamics (derivation in :doc:`the paper <paper>`).
 
 **Differential Evolution / MMD / Mutual Information**
    (``optimiz_rs::differential_evolution``, ``optimiz_rs::mmd_gaussian``,
    ``optimiz_rs::mutual_information``)
-   Used by the membership-inference privacy audit
-   (:doc:`algorithms/membership_inference`) to calibrate attack decision
+   Used by the membership-inference privacy audit (see
+   :doc:`the paper <paper>`) to calibrate attack decision
    thresholds and to test member/non-member score distinguishability.
 
 Integration with Polarway
@@ -96,7 +83,7 @@ The Polarway lakehouse provides:
 
 Data flow:
 
-.. figure:: /_static/diagrams/thotbook_pipeline.*
+.. figure:: /_static/diagrams/thotbook_pipeline.png
    :alt: thotbook-ai pipeline: ingestion (M1 corpus ingest, M2 tokenize)
          feeds training (M3 LoRA, M4 RAG/HNSW) feeds serving (M5
          OpenAI-compatible API, M7 llm-auto orchestration). The M6 citation

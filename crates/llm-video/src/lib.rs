@@ -48,6 +48,7 @@ pub mod geodesic;
 pub mod graph;
 pub mod infogeom;
 pub mod mcp;
+pub mod names;
 pub mod pipeline;
 pub mod synth;
 pub mod topics;

@@ -1,0 +1,80 @@
+{
+ "video_id": "swgDMpRgvkI",
+ "duration_s": 343.0,
+ "windows": 17,
+ "topics": [
+  0.31846157,
+  0.20088278,
+  0.18931167
+ ],
+ "background_share": 0.2913,
+ "embedder": "http",
+ "llm_used": false,
+ "names": {
+  "misheard_tokens": 45,
+  "misheard_in_lexicon": 40,
+  "repaired": 25,
+  "repaired_correctly": 25,
+  "precision": 1.0,
+  "recall_all": 0.5555555555555556,
+  "recall_in_lexicon": 0.625,
+  "rules": 10,
+  "per_variant": {
+   "Dra": 7,
+   "Steven": 2,
+   "Dak": 3,
+   "Drack": 7,
+   "Fineman": 2,
+   "Aarinfest": 1,
+   "Derak": 2,
+   "Durac": 4,
+   "Neils": 1,
+   "Boore": 1,
+   "Gotfried": 1,
+   "Pi": 1,
+   "Pley": 1,
+   "Draq": 3,
+   "Wulfgang": 1,
+   "Bourne": 2,
+   "Gottingham": 1,
+   "Piles": 2,
+   "Elsasa": 1,
+   "Elsassa": 1,
+   "Derek": 1
+  }
+ },
+ "segmentation": {
+  "speed_threshold": 0.013711106712520002,
+  "peaks": [
+   [
+    101.1,
+    131.1,
+    0.0196
+   ],
+   [
+    141.3,
+    171.3,
+    0.0425
+   ],
+   [
+    181.5,
+    211.5,
+    0.0248
+   ]
+  ],
+  "chapter_boundaries": [
+   13.0,
+   35.0,
+   60.0,
+   115.0,
+   154.0,
+   189.0,
+   212.0,
+   236.0,
+   262.0,
+   291.0
+  ],
+  "peak_precision": 1.0,
+  "boundary_recall": 0.3
+ }
+}

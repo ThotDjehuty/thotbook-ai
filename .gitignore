@@ -49,3 +49,6 @@ papers/*.bak-*
 # Built Python extension modules (maturin develop) and generated pipeline output
 *.abi3.so
 /output/
+
+# private corpus labels for papers/code/retrieval_bench.py (never publish)
+papers/code/*.local.json

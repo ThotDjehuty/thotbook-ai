@@ -1,5 +1,5 @@
 The learnt corpus (llm-knowledge)
-================================
+=================================
 
 ``thotbook-know`` learns a research corpus — PDFs, LaTeX, Markdown, notebooks
 — into a concept space that any model, local or not, can be questioned about.
